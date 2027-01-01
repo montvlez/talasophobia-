@@ -190,6 +190,13 @@ const camQ = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   scene.add(busto);
 });
 
+function lienzo(w, h, dibuja) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  dibuja(c.getContext('2d'));
+  return new THREE.CanvasTexture(c);
+}
+
 // ---------- Buzo y pasarela, para dar escala ----------
 const hierro = new THREE.MeshStandardMaterial({ color: 0x4a2a18, roughness: 1 });
 const pasarela = new THREE.Group();
@@ -216,7 +223,7 @@ const brillo = lienzo(128, 128, x => {
 });
 const farol = new THREE.Sprite(new THREE.SpriteMaterial({ map: brillo, blending: THREE.AdditiveBlending, depthWrite: false }));
 farol.scale.set(8, 8, 1);
-farol.position.set(3.9, -8, -26.8);
+farol.position.set(4.2, -8, -27.4);
 const luz = new THREE.PointLight(0xff8a30, 2.5, 34);
 luz.position.copy(farol.position);
 scene.add(farol, luz);
