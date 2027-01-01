@@ -1,6 +1,6 @@
 const cont = document.getElementById('escena');
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x062a3a, 0.014);
+scene.fog = new THREE.FogExp2(0x01121b, 0.019);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 500);
 camera.rotation.order = 'YXZ';
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -23,13 +23,13 @@ scene.add(new THREE.Mesh(new THREE.SphereGeometry(200, 48, 32), new THREE.Shader
     c=mix(c,vec3(.45,.92,.85),smoothstep(.7,1.,d.y));
     float r=sin(a*11.+time*.25)*sin(a*23.-time*.18)*sin(a*5.+time*.1);
     c+=vec3(.08,.3,.27)*max(r,0.)*smoothstep(-.1,.9,d.y);
-    gl_FragColor=vec4(c,1.);
+    gl_FragColor=vec4(c*mix(.28,.62,smoothstep(-.2,1.,d.y)),1.);
   }`
 })));
 
 // ---------- El ojo ----------
 const ojoU = { time, mirada: { value: new THREE.Vector2() }, abierto: { value: 1 } };
-const ojo = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), new THREE.ShaderMaterial({
+const ojo = new THREE.Mesh(new THREE.PlaneGeometry(105, 105), new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, uniforms: ojoU, vertexShader: vert,
   fragmentShader: `uniform float time, abierto; uniform vec2 mirada; varying vec2 vUv;
   float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -59,17 +59,23 @@ const ojo = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), new THREE.ShaderMate
       col=mix(vec3(.005,.02,.03),iris,smoothstep(lat,lat+.025,pup));
       col+=vec3(.6,.95,.9)*smoothstep(.04,0.,length(p-vec2(.15,.19)));
       col*=1.-.7*smoothstep(alto-.14,alto,abs(p.y));
-    } else col*=.25+.75*smoothstep(R,R+.09,r);
-    col=mix(col,vec3(.02,.17,.21),smoothstep(.5,1.,r)*.75);
+    } else if(r<R){
+      float techo=sqrt(max(R*R-p.x*p.x,0.));
+      float filo=smoothstep(.035,0.,abs(abs(p.y)-alto));
+      col*=.5+.3*sin((abs(p.y)-alto)/max(techo,.01)*16.+g*3.);
+      col+=vec3(.22,.09,.04)*filo*(1.-abierto);
+    } else col*=.3+.7*smoothstep(R,R+.11,r);
+    col*=.55*(1.-.5*smoothstep(.45,.95,r));
+    col=mix(col,vec3(.004,.06,.085),.18+.65*smoothstep(.45,1.,r));
     gl_FragColor=vec4(col,smoothstep(borde,borde-.28,r));
   }`
 }));
-ojo.position.set(-8, 9, -48);
+ojo.position.set(-14, 14, -110);
 ojo.lookAt(0, 0, 0);
 scene.add(ojo);
 
 // ---------- Tentáculos ----------
-scene.add(new THREE.HemisphereLight(0x6ff5e6, 0x020a14, 0.8));
+scene.add(new THREE.HemisphereLight(0x3fb8b0, 0x000205, 0.55));
 const piel = new THREE.MeshStandardMaterial({ color: 0x7a2c14, roughness: 0.65 });
 const ventosa = new THREE.MeshStandardMaterial({ color: 0xb8674a, roughness: 0.5 });
 const tentaculos = [];
@@ -106,37 +112,83 @@ tentaculo([[2,16,-48],[16,24,-40],[22,12,-36],[30,16,-28]], 2.4);
 tentaculo([[-20,-14,-40],[-6,-26,-32],[12,-22,-34],[16,-10,-38]], 2.8);
 tentaculo([[40,-40,-6],[30,-12,8],[36,4,2],[28,14,12]], 3);
 
-// ---------- Estatua hundida (detrás de ti) ----------
-function lienzo(w, h, dibuja) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  dibuja(c.getContext('2d'));
-  return new THREE.CanvasTexture(c);
+// ---------- Cuatro estatuas esculpidas (se calculan una sola vez) ----------
+const esculpir = `uniform float v; varying vec2 vUv;
+float h(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+float n(vec3 p){vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+1.),f.x),f.y),f.z);}
+float el(vec3 p,vec3 r){float a=length(p/r); return a*(a-1.)/length(p/(r*r));}
+float cap(vec3 p,vec3 a,vec3 b,float r){vec3 q=p-a,d=b-a; return length(q-d*clamp(dot(q,d)/dot(d,d),0.,1.))-r;}
+float su(float a,float b,float k){float t=clamp(.5+.5*(b-a)/k,0.,1.); return mix(b,a,t)-k*t*(1.-t);}
+float mapa(vec3 p){
+  float giro=(v-1.5)*.22, c=cos(giro), s=sin(giro); p.xz=mat2(c,s,-s,c)*p.xz;
+  vec3 m=vec3(abs(p.x),p.y,p.z);
+  float d=el(p-vec3(0,.52,0),vec3(.43,.54,.44));              // cráneo
+  d=su(d,el(p-vec3(0,.24,.1),vec3(.31,.34,.33)),.14);         // mandíbula
+  d=su(d,el(m-vec3(.2,.38,.28),vec3(.13,.1,.12)),.1);         // pómulos
+  d=su(d,cap(m,vec3(.04,.69,.4),vec3(.27,.68,.34),.045),.08); // cejas
+  d=-su(-d,el(m-vec3(.17,.57,.44),vec3(.13,.085,.12)),.05);   // cuencas
+  d=su(d,el(m-vec3(.17,.565,.33),vec3(.095,.062,.075)),.02);  // ojos
+  d=su(d,cap(m,vec3(.17,.59,.39),vec3(.08,.575,.4),.018),.02);// párpados
+  d=su(d,cap(p,vec3(0,.65,.4),vec3(0,.38,.51),.037),.07);     // nariz
+  d=su(d,el(m-vec3(.04,.37,.47),vec3(.045,.035,.04)),.04);
+  d=su(d,el(m-vec3(.05,.235,.4),vec3(.11,.032,.06)),.025);    // labios
+  d=su(d,el(p-vec3(0,.17,.38),vec3(.11,.036,.06)),.025);
+  d=su(d,cap(p,vec3(0,.25,-.05),vec3(0,-.35,-.08),.21),.1);   // cuello
+  d=su(d,el(p-vec3(0,-.72,-.1),vec3(.98,.42,.46)),.22);       // hombros
+  d=su(d,el(p-vec3(0,-1.15,-.06),vec3(.66,.65,.44)),.2);
+  float tela=smoothstep(-.35,-.7,p.y);
+  d-=tela*.035*sin((p.x*1.3+p.y)*22.+n(p*3.)*4.);             // pliegues
+  float pelo=el(p-vec3(0,.64,-.1),vec3(.53,.52,.48));
+  pelo=max(pelo,-el(p-vec3(0,.43,.34),vec3(.38,.44,.36)));
+  pelo-=.055*sin(p.x*27.+n(p*6.)*5.)*sin(p.y*25.)*sin(p.z*23.)+.02;
+  d=su(d,pelo,.04);
+  if(v<.5||v>2.5) for(int i=0;i<13;i++){ float a=float(i)*.262;  // corona
+    vec3 q=p-vec3(cos(a)*.47,.72+sin(a)*.38,.08);
+    d=su(d,el(q,vec3(.07,.11,.045)),.02); }
+  if(v>.5){ vec3 rot=vec3(v<1.5?-.27:v<2.5?.3:.22, v<2.5?.52:.78, .36); // roturas
+    float hueco=length(p-rot)-(v<2.5?.2:.27)-.09*n(p*11.);
+    d=max(d,-hueco);
+    d=min(d,max(el(p-vec3(0,.5,0),vec3(.31,.42,.31)),-length(p-rot-vec3(0,0,-.06))+.08)); }
+  return d+.012*n(p*18.)+.006*n(p*55.)-.01;                   // piedra erosionada
 }
-const estatua = lienzo(512, 720, x => {
-  const piedra = x.createLinearGradient(100, 60, 420, 720);
-  piedra.addColorStop(0, '#5fa79c'); piedra.addColorStop(0.45, '#25615f'); piedra.addColorStop(1, 'rgba(6,30,42,0)');
-  const forma = (d, relleno) => { x.fillStyle = relleno; x.fill(new Path2D(d)); };
-  forma('M10 720C20 520 90 450 205 420L215 340H305L310 420C430 450 500 540 505 720Z', piedra);
-  forma('M256 95C345 95 365 180 350 260C340 335 295 385 258 388C215 385 172 335 162 260C148 180 165 95 256 95Z', piedra);
-  for (let i = 0; i < 46; i++) { // corona de hojas
-    const a = Math.PI * (0.9 + (i % 23) / 18.5), rad = i < 23 ? 105 : 132;
-    x.save(); x.translate(256 + Math.cos(a) * rad, 215 + Math.sin(a) * rad); x.rotate(a + (i % 2 ? 0.7 : -0.7));
-    x.beginPath(); x.ellipse(0, 0, 30, 12, 0, 0, 7); x.fillStyle = i % 3 ? '#37807a' : '#4d958c'; x.fill(); x.restore();
-  }
-  forma('M188 220Q212 205 236 222Q212 238 188 220ZM278 222Q302 205 326 220Q302 238 278 222Z', '#0b2d33');
-  forma('M256 225L242 300Q258 312 274 300Z', '#1d5152');
-  forma('M165 195L215 185L240 230L222 260L245 300L235 370L190 335L165 270Z', '#08242c'); // lado roto
-  forma('M200 225a17 19 0 1 0 .1 0Z', '#010b10');
-  x.fillStyle = '#9cc9bc';
-  for (let i = 0; i < 6; i++) { x.fillRect(190 + i * 11, 318 + i, 8, 16); x.fillRect(190 + i * 11, 340 + i, 8, 13); }
-  x.strokeStyle = '#123f45'; x.lineWidth = 9;
-  for (let i = 0; i < 6; i++) { x.beginPath(); x.moveTo(40, 540 + i * 30); x.quadraticCurveTo(260, 640 + i * 22, 440, 450 + i * 28); x.stroke(); }
+vec3 normal(vec3 p){vec2 e=vec2(.004,0); return normalize(vec3(mapa(p+e.xyy)-mapa(p-e.xyy),mapa(p+e.yxy)-mapa(p-e.yxy),mapa(p+e.yyx)-mapa(p-e.yyx)));}
+void main(){
+  vec2 uv=(vUv-.5)*vec2(2.25,3.); uv.y-=.1;
+  vec3 ro=vec3(uv,3.); float t=0.; bool toca=false;
+  for(int i=0;i<110;i++){float d=mapa(ro-vec3(0,0,t)); if(d<.002){toca=true;break;} t+=d*.7; if(t>5.)break;}
+  if(!toca){gl_FragColor=vec4(0.);return;}
+  vec3 p=ro-vec3(0,0,t), N=normal(p);
+  float ao=0.; for(int i=1;i<=5;i++){float k=float(i)*.05; ao+=(k-mapa(p+N*k))/float(i);}
+  ao=clamp(1.-ao*3.2,0.,1.);
+  vec3 L=normalize(vec3(-.45,.8,.45));
+  float sombra=1.; for(int i=1;i<14;i++){float k=float(i)*.055; sombra=min(sombra,clamp(mapa(p+L*k)/k*5.,0.,1.));}
+  vec3 col=mix(vec3(.17,.31,.3),vec3(.36,.47,.42),n(p*4.));
+  col=mix(col,vec3(.07,.15,.09),smoothstep(.5,.75,n(p*7.+3.)));   // algas
+  col*=.75+.4*n(p*40.);
+  col*=(.08+1.3*max(dot(N,L),0.)*sombra+.25*max(N.y,0.))*ao;
+  col+=vec3(.02,.2,.22)*pow(1.-max(N.z,0.),3.)*ao;
+  float base=smoothstep(-1.55,-.6,p.y);
+  gl_FragColor=vec4(col*(.25+.75*base),base);
+}`;
+const camQ = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+[45, 135, 225, 315].forEach((grados, i) => {
+  const destino = new THREE.WebGLRenderTarget(675, 900);
+  const taller = new THREE.Scene();
+  taller.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms: { v: { value: i } }, vertexShader: vert, fragmentShader: esculpir, blending: THREE.NoBlending })));
+  renderer.setClearColor(0x000000, 0);
+  renderer.setRenderTarget(destino);
+  renderer.render(taller, camQ);
+  renderer.setRenderTarget(null);
+  const busto = new THREE.Mesh(new THREE.PlaneGeometry(30, 40),
+    new THREE.MeshBasicMaterial({ map: destino.texture, transparent: true, depthWrite: false }));
+  const a = THREE.MathUtils.degToRad(grados);
+  busto.position.set(Math.sin(a) * 46, -1, -Math.cos(a) * 46);
+  busto.lookAt(0, -1, 0);
+  scene.add(busto);
 });
-const busto = new THREE.Mesh(new THREE.PlaneGeometry(46, 65), new THREE.MeshBasicMaterial({ map: estatua, transparent: true, depthWrite: false }));
-busto.position.set(6, 2, 55);
-busto.lookAt(0, 0, 0);
-scene.add(busto);
 
 // ---------- Buzo y pasarela, para dar escala ----------
 const hierro = new THREE.MeshStandardMaterial({ color: 0x4a2a18, roughness: 1 });
@@ -203,6 +255,63 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
+// ---------- Sonido abisal (sintetizado) ----------
+let audio, maestro, eco, sonando = false;
+function montarAudio() {
+  audio = new (window.AudioContext || window.webkitAudioContext)();
+  maestro = audio.createGain(); maestro.gain.value = 0; maestro.connect(audio.destination);
+  eco = audio.createDelay(2); eco.delayTime.value = 0.7;
+  const resto = audio.createGain(); resto.gain.value = 0.5;
+  const filtroEco = audio.createBiquadFilter(); filtroEco.frequency.value = 700;
+  eco.connect(filtroEco).connect(resto).connect(eco); resto.connect(maestro);
+  const grave = audio.createBiquadFilter(); grave.frequency.value = 140; grave.connect(maestro);
+  [36.7, 37.4, 55.2].forEach(f => {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = 'sawtooth'; o.frequency.value = f; g.gain.value = 0.16;
+    o.connect(g).connect(grave); o.start();
+  });
+  const ruido = audio.createBuffer(1, audio.sampleRate * 4, audio.sampleRate);
+  const d = ruido.getChannelData(0);
+  let ultimo = 0;
+  for (let i = 0; i < d.length; i++) { ultimo = (ultimo + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = ultimo * 3; }
+  const agua = audio.createBufferSource(), fa = audio.createBiquadFilter();
+  agua.buffer = ruido; agua.loop = true; fa.frequency.value = 350;
+  agua.connect(fa).connect(maestro); agua.start();
+  gemido();
+}
+function gemido() { // lamento lejano cada pocos segundos
+  if (sonando) {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+    const f = 70 + Math.random() * 130;
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(f * (Math.random() < .5 ? .5 : 1.6), t + 4);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(0.22, t + 1.8);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 4.5);
+    o.connect(g); g.connect(maestro); g.connect(eco);
+    o.start(t); o.stop(t + 4.6);
+  }
+  setTimeout(gemido, 5000 + Math.random() * 7000);
+}
+function latido() { // golpe sordo cuando el ojo parpadea
+  if (!sonando) return;
+  [0, 0.32].forEach(r => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + r;
+    o.frequency.setValueAtTime(75, t); o.frequency.exponentialRampToValueAtTime(30, t + .25);
+    g.gain.setValueAtTime(0.7, t); g.gain.exponentialRampToValueAtTime(0.001, t + .3);
+    o.connect(g).connect(maestro); o.start(t); o.stop(t + .32);
+  });
+}
+const botonSonido = document.getElementById('sonido');
+botonSonido.onclick = () => {
+  if (!audio) montarAudio();
+  sonando = !sonando;
+  audio.resume();
+  maestro.gain.setTargetAtTime(sonando ? 0.8 : 0, audio.currentTime, 0.6);
+  botonSonido.setAttribute('aria-pressed', sonando);
+  botonSonido.textContent = sonando ? 'Silenciar' : 'Activar sonido';
+};
+
 // ---------- Animación ----------
 const calma = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const reloj = new THREE.Clock();
@@ -220,8 +329,9 @@ let parpadeo = 5;
   const giro = Math.atan2(Math.sin(yaw), Math.cos(yaw));
   ojoU.mirada.value.lerp(new THREE.Vector2(THREE.MathUtils.clamp(-giro, -1, 1), THREE.MathUtils.clamp(pitch, -1, 1)), 0.03);
   parpadeo -= dt;
-  ojoU.abierto.value = parpadeo < 0.35 ? Math.abs(parpadeo - 0.175) / 0.175 : 1;
-  if (parpadeo < 0) parpadeo = 5 + Math.random() * 6;
+  ojoU.abierto.value = parpadeo < 0.7 ? THREE.MathUtils.smoothstep(Math.abs(parpadeo - 0.35), 0.05, 0.35) : 1;
+  if (parpadeo < 0) { parpadeo = 3 + Math.random() * 5; }
+  if (parpadeo > 0.35 && parpadeo - dt <= 0.35) latido();
 
   if (!calma) {
     tentaculos.forEach((g, i) => { g.rotation.z = Math.sin(t * .4 + i * 2) * .06; g.rotation.x = Math.cos(t * .3 + i) * .04; });
